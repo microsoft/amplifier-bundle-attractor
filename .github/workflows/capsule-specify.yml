@@ -110,6 +110,19 @@ jobs:
     # minutes).
     timeout-minutes: 360
     steps:
+      - name: Require an issue opened by a repo member
+        # Only issues opened by the repo's owners, members or collaborators
+        # go through this pipeline (the issue text is handed to the coding
+        # agent). Same author_association filter the criteria comments use.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assoc="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq .author_association)"
+          case "$assoc" in
+            OWNER|MEMBER|COLLABORATOR) echo "Issue #${ISSUE_NUMBER} opened by ${assoc}." ;;
+            *) echo "::error::Issue #${ISSUE_NUMBER} was not opened by a repo member (${assoc}); not running."; exit 1 ;;
+          esac
+
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

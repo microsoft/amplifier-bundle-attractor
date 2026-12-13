@@ -97,11 +97,26 @@ code{background:#1c2130;padding:1px 5px;border-radius:4px;font-size:12px}
 
 _JS = """
 var DATA = __DATA__;
+function textElement(tag, cls, value){
+  var el = document.createElement(tag);
+  if(cls){el.className = cls;}
+  el.textContent = value === null || value === undefined ? '' : String(value);
+  return el;
+}
 function openUnit(id){
   var u = DATA.units[id]; if(!u){return;}
-  var rows = '';
+  var body = document.getElementById('modal-body');
+  body.replaceChildren();
+  var close = textElement('span', 'close', '\u00d7');
+  close.addEventListener('click', closeModal);
+  body.appendChild(close);
+  body.appendChild(textElement('h3', '', u.name));
+  if(u.gist){body.appendChild(textElement('p', 'note', u.gist));}
+  body.appendChild(textElement('span', 'badge ' + u.vclass, u.verdict));
+  var rows = textElement('div', 'kv', '');
   function kv(k,v){ if(v===null||v===undefined||v==='')return;
-    rows += '<div>'+k+'</div><div>'+v+'</div>'; }
+    rows.appendChild(textElement('div', '', k));
+    rows.appendChild(textElement('div', '', v)); }
   kv('verdict', u.verdict);
   kv('failed sub-test', u.failed_subtest);
   kv('distinct sessions', u.n_sessions);
@@ -114,17 +129,18 @@ function openUnit(id){
   kv('trajectory', u.trajectory);
   kv('rung', u.rung);
   kv('frequency', u.provisional ? 'provisional (n in {2,3})' : 'confirmed');
-  var rem = u.remediation ? '<div class="rem">'+u.remediation+'</div>' : '';
-  var gist = u.gist ? '<p class="note">'+u.gist+'</p>' : '';
-  document.getElementById('modal-body').innerHTML =
-    '<span class="close" onclick="closeModal()">&times;</span>'
-    + '<h3>'+u.name+'</h3>' + gist
-    + '<span class="badge '+u.vclass+'">'+u.verdict+'</span>'
-    + '<div class="kv">'+rows+'</div>' + rem
-    + '<p class="note">'+u.n_members+' member session(s), keyed on full session ids.</p>';
+  body.appendChild(rows);
+  if(u.remediation){body.appendChild(textElement('div', 'rem', u.remediation));}
+  body.appendChild(textElement('p', 'note', u.n_members+' member session(s), keyed on full session ids.'));
   document.getElementById('modal').classList.add('open');
 }
 function closeModal(){ document.getElementById('modal').classList.remove('open'); }
+document.querySelectorAll('[data-unit-id]').forEach(function(el){
+  el.addEventListener('click', function(){openUnit(el.getAttribute('data-unit-id'));});
+});
+document.getElementById('modal').addEventListener('click', function(e){
+  if(e.target===this){closeModal();}
+});
 document.addEventListener('keydown', function(e){ if(e.key==='Escape'){closeModal();} });
 """
 
@@ -187,7 +203,7 @@ def _card(unit: dict) -> str:
     if unit.get("provisional"):
         badges.append('<span class="badge">provisional n</span>')
     return (
-        f'<div class="card" onclick="openUnit({json.dumps(str(unit.get("unit_id")))})">'
+        f'<div class="card" data-unit-id="{_esc(str(unit.get("unit_id")))}">'
         f"<h3>{_esc(unit.get('name'))}</h3>"
         f"{''.join(badges)}"
         f'<div class="meta"><span>{_esc(unit.get("n_sessions"))} sessions</span>'
@@ -211,8 +227,8 @@ def _rows(units: list[dict], *, show_remediation: bool) -> str:
         if show_remediation:
             cells.append(f"<td>{_esc(unit.get('failed_subtest') or '-')}</td>")
             cells.append(f"<td>{_esc(unit.get('remediation') or '')}</td>")
-        uid = json.dumps(str(unit.get("unit_id")))
-        out.append(f'<tr class="row" onclick="openUnit({uid})">{"".join(cells)}</tr>')
+        uid = _esc(str(unit.get("unit_id")))
+        out.append(f'<tr class="row" data-unit-id="{uid}">{"".join(cells)}</tr>')
     return "\n".join(out)
 
 
@@ -534,6 +550,9 @@ def render_html(
     n_demonstrated = len((demos or {}).get("demos") or [])
     demo_count_note = f" &middot; {_esc(n_demonstrated)} demonstrated" if n_demonstrated else ""
     data_json = json.dumps({"units": _units_index(opportunities, honest_nos)}, sort_keys=True)
+    # HTML parses script end tags before JavaScript sees JSON string quoting.
+    # Escaping every less-than keeps data out of the HTML tokenizer's markup states.
+    data_json = data_json.replace("<", "\\u003c")
     script = _JS.replace("__DATA__", data_json)
 
     waste_rows = "\n".join(
@@ -578,7 +597,7 @@ that is a caveat on an opportunity, never a failure.</p>
 <tbody>{waste_rows or '<tr><td colspan="4">none</td></tr>'}</tbody></table>
 {provenance_block}
 </div>
-<div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
+<div class="modal" id="modal">
 <div class="modal-inner" id="modal-body"></div></div>
 <script>{script}</script></body></html>
 """
